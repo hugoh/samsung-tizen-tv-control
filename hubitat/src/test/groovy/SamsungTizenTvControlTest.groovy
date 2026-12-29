@@ -551,4 +551,22 @@ class SamsungTizenTvControlTest extends Specification {
         then:
             result == 'unreachable'
     }
+
+    def "sendWol strips separators from the MAC address"() {
+        given:
+            DeviceExecutor api = Mock(DeviceExecutor)
+            def script = sandbox.run(
+                api: api,
+                userSettingValues: [deviceIp: '192.168.68.240', wolMac: mac]
+            )
+
+        when:
+            script.sendWol()
+
+        then:
+            1 * api.sendHubCommand({ HubAction action -> action.action == 'wake on lan AABBCCDDEEFF' })
+
+        where:
+            mac << ['AA:BB:CC:DD:EE:FF', 'AA-BB-CC-DD-EE-FF', 'AABB.CCDD.EEFF']
+    }
 }
