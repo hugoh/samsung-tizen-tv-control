@@ -699,4 +699,59 @@ class SamsungTizenTvControlTest extends Specification {
             1 * ws.connect(_, _)
             stateMap.pendingKeys == ['KEY_MENU']
     }
+
+    def "an unexpected close re-reads the real power state"() {
+        given:
+            WebSocket ws = Mock(WebSocket)
+            InterfaceHelper interfaces = Mock(InterfaceHelper) {
+                _ * getWebSocket() >> ws
+            }
+            DeviceExecutor api = Mock(DeviceExecutor) {
+                _ * httpGet(_, _) >> { Map opts, Closure handler ->
+                    handler([data: [device: [PowerState: 'on']]])
+                }
+                _ * getInterfaces() >> interfaces
+                _ * getState() >> [:]
+                _ * getLog() >> Mock(Log)
+            }
+            def script = sandbox.run(api: api, userSettingValues: [deviceIp: '192.168.68.240'])
+
+        when:
+            script.webSocketStatus('failure: connection refused')
+
+        then:
+            1 * api.sendEvent([name: 'switch', value: 'on'])
+    }
+
+    def "a pairing refusal is logged, drops the queue and re-reads the power state"() {
+        given:
+            WebSocket ws = Mock(WebSocket)
+            InterfaceHelper interfaces = Mock(InterfaceHelper) {
+                _ * getWebSocket() >> ws
+            }
+            Log log = Mock(Log)
+            Map stateMap = [pendingKeys: ['KEY_POWER'], sendingSince: 0L]
+            DeviceExecutor api = Mock(DeviceExecutor) {
+                _ * httpGet(_, _) >> { Map opts, Closure handler ->
+                    handler([data: [device: [PowerState: 'on']]])
+                }
+                _ * getInterfaces() >> interfaces
+                _ * getState() >> stateMap
+                _ * getLog() >> log
+            }
+            def script = sandbox.run(api: api, userSettingValues: [deviceIp: '192.168.68.240'])
+
+        when:
+            script.parse("{\"event\":\"${event}\"}")
+            script.webSocketStatus('status: closing')
+
+        then:
+            1 * log.warn(_)
+            1 * ws.close()
+            1 * api.sendEvent([name: 'switch', value: 'on'])
+            !stateMap.pendingKeys
+
+        where:
+            event << ['ms.channel.unauthorized', 'ms.channel.timeOut']
+    }
 }

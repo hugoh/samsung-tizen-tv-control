@@ -212,6 +212,8 @@ void parse(String message) {
             interfaces.webSocket.close()
             runIn(1, 'sendNextQueuedKey')
         }
+    } else if (resp.event in ['ms.channel.unauthorized', 'ms.channel.timeOut']) {
+        abortSending("parse: TV refused the connection (${resp.event}) - approve the pairing popup on the TV")
     }
 }
 
@@ -223,10 +225,16 @@ void webSocketStatus(String message) {
     if (state.expectedClose) {
         return
     }
-    log.warn("webSocketStatus: ${message}")
+    abortSending("webSocketStatus: ${message}")
+}
+
+void abortSending(String reason) {
+    log.warn(reason)
     state.remove('pendingKeys')
     state.remove('sendingSince')
+    state.expectedClose = true
     interfaces.webSocket.close()
+    refresh()
 }
 
 void logDebug(String msg) {
