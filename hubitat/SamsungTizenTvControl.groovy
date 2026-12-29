@@ -11,6 +11,8 @@ import groovy.json.JsonSlurper
 import groovy.transform.Field
 
 @Field static final String DRIVER_VERSION = '0.1.0'
+// The TV's pairing popup stays up for 30s, during which a send makes no progress.
+@Field static final long STALE_QUEUE_MS = 35000
 @Field static final String KEY_POWER = 'KEY_POWER'
 @Field static final String KEY_SOURCE = 'KEY_SOURCE'
 @Field static final String KEY_LEFT = 'KEY_LEFT'
@@ -23,7 +25,8 @@ metadata {
         name: 'Samsung Tizen TV Control',
         namespace: 'hugoh',
         author: 'Hugo Haas',
-        importUrl: 'https://github.com/hugoh/samsung-tizen-tv-control/blob/main/hubitat/SamsungTizenTvControl.groovy'
+        importUrl: 'https://github.com/hugoh/samsung-tizen-tv-control/blob/main/hubitat/SamsungTizenTvControl.groovy',
+        singleThreaded: true
     ) {
         capability 'Switch'
         capability 'Actuator'
@@ -112,7 +115,7 @@ void on() {
         sendEvent(name: 'switch', value: 'on')
     } else if (power == 'off') {
         logDebug('on: reachable but off, sending KEY_POWER')
-        sendKeyInternal(KEY_POWER)
+        pressPower()
         sendEvent(name: 'switch', value: 'on')
     } else {
         logDebug('on: unreachable, sending WOL')
@@ -127,14 +130,32 @@ void off() {
     if (power == 'off' || power == 'unreachable') {
         logDebug('off: already off or unreachable')
     } else {
-        sendKeyInternal(KEY_POWER)
+        pressPower()
     }
     sendEvent(name: 'switch', value: 'off')
 }
 
-void sendKeyInternal(String key) {
-    state.remove('pendingKeys')
-    Map data = [
+boolean isSending() {
+    state.sendingSince != null && now() - state.sendingSince < STALE_QUEUE_MS
+}
+
+void pressPower() {
+    // KEY_POWER is a toggle: a second queued press would undo the first.
+    if (!(isSending() && state.pendingKeys?.contains(KEY_POWER))) {
+        enqueueKeys([KEY_POWER])
+    }
+}
+
+void enqueueKeys(List<String> keys) {
+    boolean busy = isSending()
+    state.pendingKeys = (busy ? state.pendingKeys ?: [] : []) + keys
+    if (!busy) {
+        connect()
+    }
+}
+
+String keyMessage(String key) {
+    JsonOutput.toJson([
         method: 'ms.remote.control',
         params: [
             Cmd: 'Click',
@@ -142,11 +163,12 @@ void sendKeyInternal(String key) {
             Option: false,
             TypeOfRemote: 'SendRemoteKey',
         ],
-    ]
-    sendMessage(JsonOutput.toJson(data))
+    ])
 }
 
 void connect() {
+    state.sendingSince = now()
+    state.remove('expectedClose')
     String name = 'Hubitat Tizen TV'.bytes.encodeBase64()
     String url = "wss://${deviceIp}:8002/api/v2/channels/samsung.remote.control?name=${name}"
     String token = tvWsToken ?: state.token
@@ -156,33 +178,20 @@ void connect() {
     interfaces.webSocket.connect([ignoreSSLIssues: true], url)
 }
 
-void sendMessage(String data) {
-    state.pendingMessage = data
-    state.remove('expectedClose')
-    connect()
-}
-
 void inputHdmi1() {
-    sendKeySequence([KEY_SOURCE, KEY_LEFT, KEY_UP, KEY_UP, KEY_DOWN, KEY_ENTER])
-}
-
-void sendKeySequence(List<String> keys) {
-    sendKeyInternal(keys[0])
-    state.pendingKeys = keys.drop(1)
+    enqueueKeys([KEY_SOURCE, KEY_LEFT, KEY_UP, KEY_UP, KEY_DOWN, KEY_ENTER])
 }
 
 void sendNextQueuedKey() {
-    List pending = state.pendingKeys
-    if (pending) {
-        String next = pending[0]
-        List remaining = pending.drop(1)
-        sendKeyInternal(next)
-        state.pendingKeys = remaining
+    if (state.pendingKeys) {
+        connect()
+    } else {
+        state.remove('sendingSince')
     }
 }
 
 void sendKey(String key) {
-    sendKeyInternal(key)
+    enqueueKeys([key])
 }
 
 void parse(String message) {
@@ -195,14 +204,13 @@ void parse(String message) {
             device.updateSetting('tvWsToken', [type: 'text', value: newToken])
             log.info('parse: pairing token updated')
         }
-        if (state.pendingMessage) {
-            interfaces.webSocket.sendMessage(state.pendingMessage)
-            state.remove('pendingMessage')
+        List pending = state.pendingKeys
+        if (pending) {
+            interfaces.webSocket.sendMessage(keyMessage(pending[0]))
+            state.pendingKeys = pending.drop(1)
             state.expectedClose = true
             interfaces.webSocket.close()
-            if (state.pendingKeys) {
-                runIn(1, 'sendNextQueuedKey')
-            }
+            runIn(1, 'sendNextQueuedKey')
         }
     }
 }
@@ -216,6 +224,8 @@ void webSocketStatus(String message) {
         return
     }
     log.warn("webSocketStatus: ${message}")
+    state.remove('pendingKeys')
+    state.remove('sendingSince')
     interfaces.webSocket.close()
 }
 
