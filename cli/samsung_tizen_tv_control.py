@@ -154,12 +154,12 @@ def main() -> int:
         "input_hdmi1": INPUT_KEYS["hdmi1"],
         "key": [args.key] if args.command == "key" else None,
     }[args.command]
-    token = args.token or load_token(args.host)
 
     try:
         for i, key in enumerate(keys):
             if i > 0:
                 time.sleep(KEY_SEND_DELAY)
+            token = args.token or load_token(args.host)
             send_key(args.host, key, args.port, token)
     except (
         OSError,

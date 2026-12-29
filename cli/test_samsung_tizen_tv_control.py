@@ -62,6 +62,14 @@ class MainTest(unittest.TestCase):
                 self.assertEqual(self.run_main(command, power=power), 0)
                 self.assertEqual(self.sent_keys(), expected)
 
+    def test_token_from_first_key_is_reused_for_the_rest_of_the_sequence(self):
+        self.assertEqual(self.run_main("input_hdmi1", power="on"), 0)
+        has_token = [
+            "&token=T1" in call.args[0]
+            for call in self.create_connection.call_args_list
+        ]
+        self.assertEqual(has_token, [False] + [True] * (len(has_token) - 1))
+
 
 if __name__ == "__main__":
     unittest.main()
