@@ -37,6 +37,10 @@ On the very first run, the TV shows an on-screen pairing popup - approve it
 within 30 seconds. The returned pairing token is saved to
 `cli/.tokens/<host>` and reused on subsequent runs.
 
+Run the CLI's tests with
+`uv run --script cli/test_samsung_tizen_tv_control.py`, or both test suites
+with `mise run test`.
+
 ## Hubitat driver
 
 Install `hubitat/SamsungTizenTvControl.groovy` by pasting its contents into a

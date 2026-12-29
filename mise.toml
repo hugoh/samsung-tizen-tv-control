@@ -1,7 +1,9 @@
 [tasks.test]
-description = "Run Hubitat driver tests"
-dir = "hubitat"
-run = "gradle build"
+description = "Run the CLI and Hubitat driver tests"
+run = [
+  "uv run --script cli/test_samsung_tizen_tv_control.py",
+  "gradle -p hubitat build",
+]
 
 [tasks.bump-version]
 description = "Bump the driver version everywhere it's needed (usage: mise run bump-version -- 0.2.0)"
