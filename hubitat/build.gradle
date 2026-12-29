@@ -18,6 +18,10 @@ codenarcMain {
     source = fileTree(dir: projectDir, include: '*.groovy')
 }
 
+test {
+    useJUnitPlatform()
+}
+
 sourceSets {
     test {
         groovy {
