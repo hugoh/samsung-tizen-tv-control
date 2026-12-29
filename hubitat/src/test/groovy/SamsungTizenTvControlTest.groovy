@@ -777,4 +777,10 @@ class SamsungTizenTvControlTest extends Specification {
             1 * ws.connect(_, _) >> { Map opts, String target -> url = target }
             !url.contains('token=')
     }
+
+    def "driver and package manifest versions match"() {
+        expect:
+            (driverSource =~ /DRIVER_VERSION = '(.+)'/)[0][1] ==
+                new JsonSlurper().parse(new File('packageManifest.json')).version
+    }
 }

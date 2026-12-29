@@ -10,7 +10,7 @@ import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import groovy.transform.Field
 
-@Field static final String DRIVER_VERSION = '0.1.0'
+@Field static final String DRIVER_VERSION = '0.1.2'
 // The TV's pairing popup stays up for 30s, during which a send makes no progress.
 @Field static final long STALE_QUEUE_MS = 35000
 @Field static final String KEY_POWER = 'KEY_POWER'
