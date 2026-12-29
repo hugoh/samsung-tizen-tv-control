@@ -28,17 +28,13 @@ if ! grep -q "^@Field static final String DRIVER_VERSION = " "$driver_file"; the
   exit 1
 fi
 
+tmp=$(mktemp)
+jq --tab --arg v "$new_version" '.version = $v' "$manifest_file" > "$tmp"
+mv "$tmp" "$manifest_file"
+echo "updated: $manifest_file"
+
 sed -i.bak "s/^@Field static final String DRIVER_VERSION = '.*'/@Field static final String DRIVER_VERSION = '${new_version}'/" "$driver_file"
 rm -f "$driver_file.bak"
 echo "updated: $driver_file"
-
-if [ -f "$manifest_file" ]; then
-  tmp=$(mktemp)
-  jq --arg v "$new_version" '.version = $v' "$manifest_file" > "$tmp"
-  mv "$tmp" "$manifest_file"
-  echo "updated: $manifest_file"
-else
-  echo "note: $manifest_file does not exist yet - nothing more to update"
-fi
 
 echo "bumped version to $new_version"
