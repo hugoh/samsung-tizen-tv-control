@@ -28,10 +28,10 @@ declared inline):
 Run it directly (`uv run --script` is invoked via the shebang) or explicitly
 with `uv run --script cli/samsung_tizen_tv_control.py <host> ...`.
 
-`input_hdmi1` sends `KEY_SOURCE`, `KEY_DOWN`, `KEY_ENTER` in sequence -
-opening the source picker alone doesn't confirm a selection, and this is the confirmed
-path to HDMI1 starting from the TV tuner input. It isn't verified from other
-starting inputs (e.g. already on HDMI2).
+`input_hdmi1` sends `KEY_SOURCE`, `KEY_LEFT`, `KEY_UP`, `KEY_UP`, `KEY_DOWN`,
+`KEY_ENTER` in sequence, the same as the Hubitat driver - opening the source
+picker alone doesn't confirm a selection. The sequence is brittle: it depends
+on the layout of the TV's source picker.
 
 On the very first run, the TV shows an on-screen pairing popup - approve it
 within 30 seconds. The returned pairing token is saved to

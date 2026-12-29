@@ -38,11 +38,17 @@ KEY_SEND_DELAY = 0.5  # seconds between keys in a sequence, to let the TV's UI c
 PAIRING_APPROVAL_TIMEOUT = 30  # seconds to wait for a human to tap "Allow" on the TV
 # KEY_HDMI1..4 are silently ignored on this model. KEY_SOURCE alone only
 # opens the source picker, highlighting whichever input is currently
-# active - it does not confirm a selection. From the TV tuner input,
-# DOWN then ENTER lands on and selects HDMI1. Untested/unmapped for other
-# starting inputs or other HDMI ports.
+# active - it does not confirm a selection. Keep this sequence identical to
+# inputHdmi1() in the Hubitat driver. Unmapped for other HDMI ports.
 INPUT_KEYS = {
-    "hdmi1": ["KEY_SOURCE", "KEY_DOWN", "KEY_ENTER"],
+    "hdmi1": [
+        "KEY_SOURCE",
+        "KEY_LEFT",
+        "KEY_UP",
+        "KEY_UP",
+        "KEY_DOWN",
+        "KEY_ENTER",
+    ],
 }
 
 
