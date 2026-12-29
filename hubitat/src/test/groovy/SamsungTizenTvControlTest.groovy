@@ -10,7 +10,10 @@ import groovy.json.JsonSlurper
 import spock.lang.Specification
 
 class SamsungTizenTvControlTest extends Specification {
-    HubitatDeviceSandbox sandbox = new HubitatDeviceSandbox(new File('SamsungTizenTvControl.groovy'))
+    // hubitat_ci 0.17 predates singleThreaded and rejects the whole definition over it.
+    static final String SINGLE_THREADED = /,\s*singleThreaded: true/
+    String driverSource = new File('SamsungTizenTvControl.groovy').text
+    HubitatDeviceSandbox sandbox = new HubitatDeviceSandbox(driverSource.replaceFirst(SINGLE_THREADED, ''))
 
     def "driver definition and preferences are well-formed"() {
         given:
@@ -20,6 +23,7 @@ class SamsungTizenTvControlTest extends Specification {
             script.producedDefinition.options.name == 'Samsung Tizen TV Control'
             script.producedDefinition.options.namespace == 'hugoh'
             script.producedDefinition.options.author == 'Hugo Haas'
+            driverSource =~ SINGLE_THREADED
             script.producedDefinition.capabilities.containsAll(['Switch', 'Actuator', 'Refresh'])
     }
 
@@ -329,7 +333,7 @@ class SamsungTizenTvControlTest extends Specification {
             stateMap.pendingKeys == ['KEY_ENTER']
     }
 
-    def "sendNextQueuedKey sends KEY_ENTER as the final key with no further scheduling"() {
+    def "sendNextQueuedKey releases the queue after KEY_ENTER, the final key"() {
         given:
             String sentJson = null
             WebSocket ws = Mock(WebSocket)
@@ -346,15 +350,18 @@ class SamsungTizenTvControlTest extends Specification {
         when:
             script.sendNextQueuedKey()
             script.parse('{"event":"ms.channel.connect","data":{}}')
+            script.sendNextQueuedKey()
 
         then:
             1 * ws.sendMessage(_) >> { String msg -> sentJson = msg }
             1 * ws.close()
-            0 * api.runIn(_, _)
+            1 * ws.connect(_, _)
+            1 * api.runIn(_, 'sendNextQueuedKey')
 
         and:
             new JsonSlurper().parseText(sentJson).params.DataOfCmd == 'KEY_ENTER'
             stateMap.pendingKeys == []
+            stateMap.sendingSince == null
     }
 
     def "sendKey passes its argument through raw"() {
@@ -403,7 +410,6 @@ class SamsungTizenTvControlTest extends Specification {
         then:
             1 * ws.sendMessage(_) >> { String msg -> sentJson = msg }
             1 * ws.close()
-            0 * api.runIn(_, _)
 
         and:
             new JsonSlurper().parseText(sentJson).params.DataOfCmd == 'KEY_MENU'
@@ -426,7 +432,6 @@ class SamsungTizenTvControlTest extends Specification {
 
         then:
             1 * device.updateSetting('tvWsToken', [type: 'text', value: '12689500'])
-            script.state.token == '12689500'
     }
 
     def "parse ignores non-connect events"() {
@@ -550,5 +555,232 @@ class SamsungTizenTvControlTest extends Specification {
 
         then:
             result == 'unreachable'
+    }
+
+    def "sendWol strips separators from the MAC address"() {
+        given:
+            DeviceExecutor api = Mock(DeviceExecutor)
+            def script = sandbox.run(
+                api: api,
+                userSettingValues: [deviceIp: '192.168.68.240', wolMac: mac]
+            )
+
+        when:
+            script.sendWol()
+
+        then:
+            1 * api.sendHubCommand({ HubAction action -> action.action == 'wake on lan AABBCCDDEEFF' })
+
+        where:
+            mac << ['AA:BB:CC:DD:EE:FF', 'AA-BB-CC-DD-EE-FF', 'AABB.CCDD.EEFF']
+    }
+
+    def "on does not report switch on when the device network ID is not a MAC address"() {
+        given:
+            DeviceWrapper device = Mock(DeviceWrapper) {
+                _ * getDeviceNetworkId() >> 'a3f1c2d4-5b6e-4f70-8a91-b2c3d4e5f601'
+            }
+            Log log = Mock(Log)
+            DeviceExecutor api = Mock(DeviceExecutor) {
+                _ * httpGet(_, _) >> { throw new SocketTimeoutException('timed out') }
+                _ * getDevice() >> device
+                _ * getLog() >> log
+            }
+            def script = sandbox.run(
+                api: api,
+                userSettingValues: [deviceIp: '192.168.68.240', wolMac: '']
+            )
+
+        when:
+            script.on()
+
+        then:
+            1 * log.warn(_)
+            0 * api.sendHubCommand(_)
+            0 * api.sendEvent(_)
+    }
+
+    def "a command issued while another is in flight is queued, not lost"() {
+        given:
+            List<String> sent = []
+            WebSocket ws = Mock(WebSocket)
+            InterfaceHelper interfaces = Mock(InterfaceHelper) {
+                _ * getWebSocket() >> ws
+            }
+            Map stateMap = [:]
+            DeviceExecutor api = Mock(DeviceExecutor) {
+                _ * getInterfaces() >> interfaces
+                _ * getState() >> stateMap
+            }
+            def script = sandbox.run(api: api, userSettingValues: [deviceIp: '192.168.68.240'])
+
+        when:
+            script.sendKey('KEY_POWER')
+            script.sendKey('KEY_MENU')
+            2.times {
+                script.parse('{"event":"ms.channel.connect","data":{}}')
+                script.sendNextQueuedKey()
+            }
+
+        then:
+            2 * ws.connect(_, _)
+            2 * ws.sendMessage(_) >> { String msg ->
+                sent << new JsonSlurper().parseText(msg).params.DataOfCmd
+            }
+            sent == ['KEY_POWER', 'KEY_MENU']
+            stateMap.sendingSince == null
+    }
+
+    def "on pressed twice queues the power toggle once"() {
+        given:
+            WebSocket ws = Mock(WebSocket)
+            InterfaceHelper interfaces = Mock(InterfaceHelper) {
+                _ * getWebSocket() >> ws
+            }
+            Map stateMap = [:]
+            DeviceExecutor api = Mock(DeviceExecutor) {
+                _ * httpGet(_, _) >> { Map opts, Closure handler ->
+                    handler([data: [device: [PowerState: '']]])
+                }
+                _ * getInterfaces() >> interfaces
+                _ * getState() >> stateMap
+            }
+            def script = sandbox.run(api: api, userSettingValues: [deviceIp: '192.168.68.240'])
+
+        when:
+            2.times { script.on() }
+
+        then:
+            stateMap.pendingKeys == ['KEY_POWER']
+    }
+
+    def "a failed connection drops the queue so old keys are not sent later"() {
+        given:
+            WebSocket ws = Mock(WebSocket)
+            InterfaceHelper interfaces = Mock(InterfaceHelper) {
+                _ * getWebSocket() >> ws
+            }
+            Map stateMap = [:]
+            DeviceExecutor api = Mock(DeviceExecutor) {
+                _ * getInterfaces() >> interfaces
+                _ * getState() >> stateMap
+                _ * getLog() >> Mock(Log)
+            }
+            def script = sandbox.run(api: api, userSettingValues: [deviceIp: '192.168.68.240'])
+
+        when:
+            script.inputHdmi1()
+            script.webSocketStatus('failure: connection refused')
+
+        then:
+            !stateMap.pendingKeys
+            stateMap.sendingSince == null
+    }
+
+    def "a queue with no progress for longer than the pairing window does not block new commands"() {
+        given:
+            WebSocket ws = Mock(WebSocket)
+            InterfaceHelper interfaces = Mock(InterfaceHelper) {
+                _ * getWebSocket() >> ws
+            }
+            Map stateMap = [pendingKeys: ['KEY_DOWN'], sendingSince: 0L]
+            DeviceExecutor api = Mock(DeviceExecutor) {
+                _ * getInterfaces() >> interfaces
+                _ * getState() >> stateMap
+                _ * now() >> 60000L
+            }
+            def script = sandbox.run(api: api, userSettingValues: [deviceIp: '192.168.68.240'])
+
+        when:
+            script.sendKey('KEY_MENU')
+
+        then:
+            1 * ws.connect(_, _)
+            stateMap.pendingKeys == ['KEY_MENU']
+    }
+
+    def "an unexpected close re-reads the real power state"() {
+        given:
+            WebSocket ws = Mock(WebSocket)
+            InterfaceHelper interfaces = Mock(InterfaceHelper) {
+                _ * getWebSocket() >> ws
+            }
+            DeviceExecutor api = Mock(DeviceExecutor) {
+                _ * httpGet(_, _) >> { Map opts, Closure handler ->
+                    handler([data: [device: [PowerState: 'on']]])
+                }
+                _ * getInterfaces() >> interfaces
+                _ * getState() >> [:]
+                _ * getLog() >> Mock(Log)
+            }
+            def script = sandbox.run(api: api, userSettingValues: [deviceIp: '192.168.68.240'])
+
+        when:
+            script.webSocketStatus('failure: connection refused')
+
+        then:
+            1 * api.sendEvent([name: 'switch', value: 'on'])
+    }
+
+    def "a pairing refusal is logged, drops the queue and re-reads the power state"() {
+        given:
+            WebSocket ws = Mock(WebSocket)
+            InterfaceHelper interfaces = Mock(InterfaceHelper) {
+                _ * getWebSocket() >> ws
+            }
+            Log log = Mock(Log)
+            Map stateMap = [pendingKeys: ['KEY_POWER'], sendingSince: 0L]
+            DeviceExecutor api = Mock(DeviceExecutor) {
+                _ * httpGet(_, _) >> { Map opts, Closure handler ->
+                    handler([data: [device: [PowerState: 'on']]])
+                }
+                _ * getInterfaces() >> interfaces
+                _ * getState() >> stateMap
+                _ * getLog() >> log
+            }
+            def script = sandbox.run(api: api, userSettingValues: [deviceIp: '192.168.68.240'])
+
+        when:
+            script.parse("{\"event\":\"${event}\"}")
+            script.webSocketStatus('status: closing')
+
+        then:
+            1 * log.warn(_)
+            1 * ws.close()
+            1 * api.sendEvent([name: 'switch', value: 'on'])
+            !stateMap.pendingKeys
+
+        where:
+            event << ['ms.channel.unauthorized', 'ms.channel.timeOut']
+    }
+
+    def "connect ignores an old token kept in state once the setting is cleared"() {
+        given:
+            String url = null
+            WebSocket ws = Mock(WebSocket)
+            InterfaceHelper interfaces = Mock(InterfaceHelper) {
+                _ * getWebSocket() >> ws
+            }
+            DeviceExecutor api = Mock(DeviceExecutor) {
+                _ * getInterfaces() >> interfaces
+                _ * getState() >> [token: '12689500']
+            }
+            def script = sandbox.run(
+                api: api,
+                userSettingValues: [deviceIp: '192.168.68.240', tvWsToken: '']
+            )
+
+        when:
+            script.connect()
+
+        then:
+            1 * ws.connect(_, _) >> { Map opts, String target -> url = target }
+            !url.contains('token=')
+    }
+
+    def "driver and package manifest versions match"() {
+        expect:
+            (driverSource =~ /DRIVER_VERSION = '(.+)'/)[0][1] ==
+                new JsonSlurper().parse(new File('packageManifest.json')).version
     }
 }

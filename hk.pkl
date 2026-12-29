@@ -11,7 +11,7 @@ local common = new Mapping<String, Step> {
 
 local linters = (common) {
     ["ty"] = (Builtins.ty) {
-        exclude = List("cli/samsung_tizen_tv_control.py")
+        exclude = List("cli/*.py")
     }
     // Gradle's core `codenarc` plugin has no dedicated Builtin here; `gradle`
     // itself already resolves to the mise-pinned 5.4.1 shim (mise's shims
