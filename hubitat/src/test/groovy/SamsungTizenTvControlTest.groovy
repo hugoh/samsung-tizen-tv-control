@@ -432,7 +432,6 @@ class SamsungTizenTvControlTest extends Specification {
 
         then:
             1 * device.updateSetting('tvWsToken', [type: 'text', value: '12689500'])
-            script.state.token == '12689500'
     }
 
     def "parse ignores non-connect events"() {
@@ -753,5 +752,29 @@ class SamsungTizenTvControlTest extends Specification {
 
         where:
             event << ['ms.channel.unauthorized', 'ms.channel.timeOut']
+    }
+
+    def "connect ignores an old token kept in state once the setting is cleared"() {
+        given:
+            String url = null
+            WebSocket ws = Mock(WebSocket)
+            InterfaceHelper interfaces = Mock(InterfaceHelper) {
+                _ * getWebSocket() >> ws
+            }
+            DeviceExecutor api = Mock(DeviceExecutor) {
+                _ * getInterfaces() >> interfaces
+                _ * getState() >> [token: '12689500']
+            }
+            def script = sandbox.run(
+                api: api,
+                userSettingValues: [deviceIp: '192.168.68.240', tvWsToken: '']
+            )
+
+        when:
+            script.connect()
+
+        then:
+            1 * ws.connect(_, _) >> { Map opts, String target -> url = target }
+            !url.contains('token=')
     }
 }

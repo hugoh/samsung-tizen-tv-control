@@ -171,9 +171,8 @@ void connect() {
     state.remove('expectedClose')
     String name = 'Hubitat Tizen TV'.bytes.encodeBase64()
     String url = "wss://${deviceIp}:8002/api/v2/channels/samsung.remote.control?name=${name}"
-    String token = tvWsToken ?: state.token
-    if (token) {
-        url += "&token=${token}"
+    if (tvWsToken) {
+        url += "&token=${tvWsToken}"
     }
     interfaces.webSocket.connect([ignoreSSLIssues: true], url)
 }
@@ -199,8 +198,7 @@ void parse(String message) {
     logDebug("parse: event=${resp.event}")
     if (resp.event == 'ms.channel.connect') {
         String newToken = resp.data?.token
-        if (newToken && newToken != state.token) {
-            state.token = newToken
+        if (newToken && newToken != tvWsToken) {
             device.updateSetting('tvWsToken', [type: 'text', value: newToken])
             log.info('parse: pairing token updated')
         }
