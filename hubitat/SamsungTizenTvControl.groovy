@@ -25,7 +25,7 @@ metadata {
         name: 'Samsung Tizen TV Control',
         namespace: 'hugoh',
         author: 'Hugo Haas',
-        importUrl: 'https://github.com/hugoh/samsung-tizen-tv-control/blob/main/hubitat/SamsungTizenTvControl.groovy',
+        importUrl: 'https://raw.githubusercontent.com/hugoh/samsung-tizen-tv-control/main/hubitat/SamsungTizenTvControl.groovy',
         singleThreaded: true
     ) {
         capability 'Switch'
