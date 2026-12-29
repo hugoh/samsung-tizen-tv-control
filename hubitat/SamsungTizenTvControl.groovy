@@ -66,8 +66,8 @@ void updated() {
 
 boolean sendWol() {
     String mac = (wolMac ?: device.deviceNetworkId)?.replaceAll('[^0-9A-Fa-f]', '')
-    if (!mac) {
-        log.warn('sendWol: no MAC address known - run updated() while the TV is reachable first, ' +
+    if (!(mac ==~ /[0-9A-Fa-f]{12}/)) {
+        log.warn('sendWol: no valid MAC address known - run updated() while the TV is reachable first, ' +
             'or set the wolMac preference')
         return false
     }

@@ -569,4 +569,29 @@ class SamsungTizenTvControlTest extends Specification {
         where:
             mac << ['AA:BB:CC:DD:EE:FF', 'AA-BB-CC-DD-EE-FF', 'AABB.CCDD.EEFF']
     }
+
+    def "on does not report switch on when the device network ID is not a MAC address"() {
+        given:
+            DeviceWrapper device = Mock(DeviceWrapper) {
+                _ * getDeviceNetworkId() >> 'a3f1c2d4-5b6e-4f70-8a91-b2c3d4e5f601'
+            }
+            Log log = Mock(Log)
+            DeviceExecutor api = Mock(DeviceExecutor) {
+                _ * httpGet(_, _) >> { throw new SocketTimeoutException('timed out') }
+                _ * getDevice() >> device
+                _ * getLog() >> log
+            }
+            def script = sandbox.run(
+                api: api,
+                userSettingValues: [deviceIp: '192.168.68.240', wolMac: '']
+            )
+
+        when:
+            script.on()
+
+        then:
+            1 * log.warn(_)
+            0 * api.sendHubCommand(_)
+            0 * api.sendEvent(_)
+    }
 }
